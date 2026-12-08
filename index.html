@@ -184,7 +184,7 @@ document.getElementById('vr').onclick=async()=>{
     // Request the minimum immersive session. Some Quest Browser versions reject
     // optional floor features when the browser cannot satisfy the feature list.
     renderer.xr.setReferenceSpaceType('local');
-    const session=await navigator.xr.requestSession('immersive-vr');
+    const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['hand-tracking']});
     await renderer.xr.setSession(session);
   }catch(err){
     console.error('VR session start failed:',err);
@@ -413,7 +413,7 @@ function readPad(dt){
     const triggerDown=!!(rb&&rb[0]&&(rb[0].pressed||rb[0].value>.65));
     if(triggerDown&&!TT_RIGHT_TRIGGER_WAS_DOWN&&!TT_MENU_OPEN)ttActionMod();
     TT_RIGHT_TRIGGER_WAS_DOWN=triggerDown;
-    if(TT_MENU_OPEN)ttMenuTouch();else TT_MENU_TOUCH_WAS_DOWN=false;
+    if(TT_MENU_OPEN)ttMenuTouch(renderer.xr.getFrame?renderer.xr.getFrame():null);else TT_MENU_TOUCH_WAS_DOWN=false;
   }else{TT_Y_WAS_DOWN=false;TT_RIGHT_TRIGGER_WAS_DOWN=false;TT_LEFT_TRIGGER_WAS_DOWN=false;}
   if(ss)for(const src of ss.inputSources){
     const gp=src.gamepad;if(!gp||!pad[src.handedness])continue;const b=gp.buttons;
@@ -1653,24 +1653,41 @@ function ttSetMod(key,on){
   toast(TT_MODS.find(m=>m.key===key).name+": "+(on?"ON":"OFF"));
 }
 let TT_MENU_TOUCH_WAS_DOWN=false;
-function ttMenuTouch(){
-  if(!TT_MENU_MESH||!TT_MENU_OPEN||!hands[1]){TT_MENU_TOUCH_WAS_DOWN=false;return;}
-  const controller=hands[1].c;
-  // Touch-style selection: use the right controller's forward fingertip direction.
-  // No trigger press is required. Quest controllers do not expose tracked finger joints,
-  // so the controller pose is used as the fingertip proxy.
-  controller.updateMatrixWorld(true);
+const TT_MENU_TIP=new T.Vector3();
+function ttMenuTouch(frame){
+  if(!TT_MENU_MESH||!TT_MENU_OPEN||!frame){
+    TT_MENU_TOUCH_WAS_DOWN=false;return;
+  }
+  const session=renderer.xr.getSession&&renderer.xr.getSession();
+  const refSpace=renderer.xr.getReferenceSpace&&renderer.xr.getReferenceSpace();
+  if(!session||!refSpace||typeof frame.getJointPose!=="function"){
+    TT_MENU_TOUCH_WAS_DOWN=false;return;
+  }
   TT_MENU_MESH.updateMatrixWorld(true);
-  const origin=new T.Vector3().setFromMatrixPosition(controller.matrixWorld);
-  const direction=new T.Vector3(0,0,-1).transformDirection(controller.matrixWorld).normalize();
-  TT_MENU_RAY.set(origin,direction);
-  TT_MENU_RAY.near=0;
-  TT_MENU_RAY.far=.20;
-  const hits=TT_MENU_RAY.intersectObject(TT_MENU_MESH,false);
-  if(!hits.length||!hits[0].uv){TT_MENU_TOUCH_WAS_DOWN=false;return;}
+  let touching=false,uv=null;
+  // Use the actual tracked index-finger tip from WebXR hand tracking.
+  // No controller ray, trigger, or button press is involved.
+  for(const source of session.inputSources){
+    if(!source.hand)continue;
+    const tip=source.hand.get("index-finger-tip");
+    if(!tip)continue;
+    const pose=frame.getJointPose(tip,refSpace);
+    if(!pose)continue;
+    TT_MENU_TIP.set(pose.transform.position.x,pose.transform.position.y,pose.transform.position.z);
+    // XR joint poses are in reference-space coordinates; convert into scene space.
+    TT_MENU_TIP.add(rig.position);
+    const local=TT_MENU_MESH.worldToLocal(TT_MENU_TIP.clone());
+    // The menu is a flat physical surface. Require the fingertip to be within
+    // 3 cm of the front/back of the surface and inside its actual bounds.
+    if(Math.abs(local.z)>.035||Math.abs(local.x)>.14||Math.abs(local.y)>.145)continue;
+    const u=local.x/.28+.5;
+    const v=local.y/.29+.5;
+    uv={x:u,y:v};touching=true;break;
+  }
+  if(!touching||!uv){TT_MENU_TOUCH_WAS_DOWN=false;return;}
   if(TT_MENU_TOUCH_WAS_DOWN)return;
   TT_MENU_TOUCH_WAS_DOWN=true;
-  const x=hits[0].uv.x*512,y=(1-hits[0].uv.y)*512;
+  const x=uv.x*512,y=(1-uv.y)*512;
   if(y>=448){
     if(x<256)TT_MENU_PAGE=(TT_MENU_PAGE+5)%6;else TT_MENU_PAGE=(TT_MENU_PAGE+1)%6;
     ttDrawMenu();return;
@@ -1720,12 +1737,12 @@ function ttInitMenu(){
   left.add(TT_MENU_MESH);
   TT_MENU_MESH.visible=false;
   ttLoad3DMenu(left);
-  // Y on left opens/closes; right target-ray trigger selects menu buttons.
+  // Y on left opens/closes; tracked index-finger contact physically touches menu buttons.
 }
 ttInitMenu();
 
 const clock=new T.Clock();
-renderer.setAnimationLoop(()=>{
+renderer.setAnimationLoop((time,frame)=>{
   const dt=Math.min(clock.getDelta(),.05);
   ttUpdatePlatforms();
   ttUpdateMods(dt);
