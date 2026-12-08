@@ -391,7 +391,7 @@ function poseArm2(A,tp,aim,upc,cF,cT){
     A.bones[bi].quaternion.copy(REST.lq[bi]).multiply(qt);});
 }
 let TT_Y_WAS_DOWN=false,TT_RIGHT_TRIGGER_WAS_DOWN=false,TT_LEFT_TRIGGER_WAS_DOWN=false;
-function readPad(dt){
+function readPad(dt,frame){
   const ss=renderer.xr.getSession&&renderer.xr.getSession();
   if(ss){
     const sources=Array.from(ss.inputSources);
@@ -413,7 +413,7 @@ function readPad(dt){
     const triggerDown=!!(rb&&rb[0]&&(rb[0].pressed||rb[0].value>.65));
     if(triggerDown&&!TT_RIGHT_TRIGGER_WAS_DOWN&&!TT_MENU_OPEN)ttActionMod();
     TT_RIGHT_TRIGGER_WAS_DOWN=triggerDown;
-    if(TT_MENU_OPEN)ttMenuTouch(renderer.xr.getFrame?renderer.xr.getFrame():null);else TT_MENU_TOUCH_WAS_DOWN=false;
+    if(TT_MENU_OPEN)ttMenuTouch(frame||(renderer.xr.getFrame?renderer.xr.getFrame():null));else TT_MENU_TOUCH_WAS_DOWN=false;
   }else{TT_Y_WAS_DOWN=false;TT_RIGHT_TRIGGER_WAS_DOWN=false;TT_LEFT_TRIGGER_WAS_DOWN=false;}
   if(ss)for(const src of ss.inputSources){
     const gp=src.gamepad;if(!gp||!pad[src.handedness])continue;const b=gp.buttons;
@@ -426,7 +426,7 @@ function readPad(dt){
     curl[sd].f+=(tf-curl[sd].f)*k;curl[sd].t+=(tt-curl[sd].t)*k;
   });
 }
-function updateAvatar(dt){
+function updateAvatar(dt,frame){
   if(!chR)return;
   camera.getWorldPosition(_v);
   const cq=camera.getWorldQuaternion(new T.Quaternion());
@@ -441,7 +441,7 @@ function updateAvatar(dt){
   avatar.updateMatrixWorld(true);
   _d.copy(REST.eyeLocal).applyMatrix4(chR.hd.matrixWorld);
   avatar.position.add(_v).sub(_d);avatar.updateMatrixWorld(true);
-  readPad(dt);
+  readPad(dt,frame);
   const T0={left:null,right:null};
   const mk=(pos,q)=>({pos:avatar.worldToLocal(pos.clone()),aim:new T.Vector3(0,0,-1).applyQuaternion(q).applyQuaternion(inv),up:new T.Vector3(0,1,0).applyQuaternion(q).applyQuaternion(inv)});
   if(xrOn)hands.forEach((h,i)=>{
@@ -1663,10 +1663,12 @@ function ttMenuTouch(frame){
   if(!session||!refSpace||typeof frame.getJointPose!=="function"){
     TT_MENU_TOUCH_WAS_DOWN=false;return;
   }
+  // Use the XRFrame passed into Three.js' animation callback. Joint poses
+  // are only valid during that frame; reading a stale/null frame makes every
+  // touch silently fail.
+  rig.updateMatrixWorld(true);
   TT_MENU_MESH.updateMatrixWorld(true);
   let touching=false,uv=null;
-  // Use the actual tracked index-finger tip from WebXR hand tracking.
-  // No controller ray, trigger, or button press is involved.
   for(const source of session.inputSources){
     if(!source.hand)continue;
     const tip=source.hand.get("index-finger-tip");
@@ -1674,12 +1676,12 @@ function ttMenuTouch(frame){
     const pose=frame.getJointPose(tip,refSpace);
     if(!pose)continue;
     TT_MENU_TIP.set(pose.transform.position.x,pose.transform.position.y,pose.transform.position.z);
-    // XR joint poses are in reference-space coordinates; convert into scene space.
-    TT_MENU_TIP.add(rig.position);
+    // Convert reference-space hand coordinates through the player's rig,
+    // then into the flat menu's local coordinates.
+    rig.localToWorld(TT_MENU_TIP);
     const local=TT_MENU_MESH.worldToLocal(TT_MENU_TIP.clone());
-    // The menu is a flat physical surface. Require the fingertip to be within
-    // 3 cm of the front/back of the surface and inside its actual bounds.
-    if(Math.abs(local.z)>.035||Math.abs(local.x)>.14||Math.abs(local.y)>.145)continue;
+    // Allow a little depth tolerance so touching the face reliably registers.
+    if(Math.abs(local.z)>.065||Math.abs(local.x)>.15||Math.abs(local.y)>.155)continue;
     const u=local.x/.28+.5;
     const v=local.y/.29+.5;
     uv={x:u,y:v};touching=true;break;
@@ -1736,7 +1738,7 @@ renderer.setAnimationLoop((time,frame)=>{
   const r=Math.hypot(rig.position.x,rig.position.z);
   if(r>74){rig.position.x*=74/r;rig.position.z*=74/r;}
   if(rig.position.y<-6){rig.position.copy(SPAWN);vel.set(0,0,0);}
-  try{updateAvatar(dt);}catch(e){if(!window._ae){window._ae=1;status('Avatar error: '+e.message);}}
+  try{updateAvatar(dt,frame);}catch(e){if(!window._ae){window._ae=1;status('Avatar error: '+e.message);}}
   secretStep(dt);shopStep(dt);roleStep(dt);powerStep(dt);netStep(dt);ccTick();
   renderer.render(scene,camera);
 });
