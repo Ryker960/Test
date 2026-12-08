@@ -1542,19 +1542,30 @@ function ttSetMod(key,on){
 function ttMenuHit(){
   if(!TT_MENU_MESH||!TT_MENU_OPEN||!hands[1])return;
   const controller=hands[1].c;
-  const origin=new T.Vector3(),direction=new T.Vector3(0,0,-1);
-  controller.getWorldPosition(origin);direction.applyQuaternion(controller.getWorldQuaternion(new T.Quaternion()));
+  // Use the controller's actual WebXR target-ray transform (not its grip pose).
+  controller.updateMatrixWorld(true);
+  TT_MENU_MESH.updateMatrixWorld(true);
+  const origin=new T.Vector3().setFromMatrixPosition(controller.matrixWorld);
+  const direction=new T.Vector3(0,0,-1).transformDirection(controller.matrixWorld).normalize();
   TT_MENU_RAY.set(origin,direction);
-  const hit=TT_MENU_RAY.intersectObject(TT_MENU_MESH,false)[0];
-  if(!hit||!hit.uv)return;
-  const x=hit.uv.x*512,y=(1-hit.uv.y)*512;
+  TT_MENU_RAY.near=0;
+  TT_MENU_RAY.far=3;
+  const hits=TT_MENU_RAY.intersectObject(TT_MENU_MESH,false);
+  if(!hits.length||!hits[0].uv){toast("Aim your right controller at a menu button");return;}
+  const x=hits[0].uv.x*512,y=(1-hits[0].uv.y)*512;
   if(y>=448){
     if(x<256)TT_MENU_PAGE=(TT_MENU_PAGE+5)%6;else TT_MENU_PAGE=(TT_MENU_PAGE+1)%6;
-  }else if(y>=112&&y<440){
-    const row=Math.floor((y-112)/82);
-    if(row>=0&&row<4){const m=TT_MODS[TT_MENU_PAGE*4+row];ttSetMod(m.key,!TT_MOD_STATE[m.key]);}
+    ttDrawMenu();return;
   }
-  ttDrawMenu();
+  if(y>=112&&y<440){
+    const row=Math.floor((y-112)/82);
+    if(row>=0&&row<4){
+      const m=TT_MODS[TT_MENU_PAGE*4+row];
+      ttSetMod(m.key,!TT_MOD_STATE[m.key]);
+      return;
+    }
+  }
+  toast("Point at one of the menu buttons");
 }
 function ttInitMenu(){
   const left=hands[0]&&hands[0].c;
