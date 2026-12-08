@@ -118,6 +118,7 @@ ring.position.y=10;scene.add(ring);
 // ---------- Collision ----------
 const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 function resolve(p,r){
+  if(window.TT_NOCLIP)return null;
   const out=new T.Vector3();let hit=false;
   for(const c of cols){
     if(c.t==='b'){
@@ -1483,6 +1484,82 @@ async function pfLogin(){
   }catch(e){PF.err=String((e&&e.message)||e);toast('PlayFab login failed: '+PF.err);}
 }
 pfLogin();
+
+
+// ---------- PUBLIC VR MOD MENU (all players) ----------
+const TT_MODS=[
+  {name:"Platforms",key:"platforms"},{name:"Fly / Airplane",key:"fly"},{name:"No Clip",key:"noclip"},{name:"Speed Boost",key:"speed"},
+  {name:"Moonwalk",key:"moon"},{name:"No Slip",key:"noslip"},{name:"Slippery Hands",key:"slippery"},{name:"Wallrun",key:"wallrun"},
+  {name:"Bubble",key:"bubble"},{name:"Frozone",key:"frozone"},{name:"Checkpoint",key:"checkpoint"},{name:"Ender Pearl",key:"ender"},
+  {name:"Portals",key:"portals"},{name:"Nail Gun / Zipline",key:"zipline"},{name:"Grappling Hook",key:"grapple"},{name:"Potions",key:"potions"},
+  {name:"Boxing",key:"boxing"},{name:"Piggyback",key:"piggyback"},{name:"Telekinesis",key:"telekinesis"},{name:"Kamehameha",key:"kamehameha"},
+  {name:"Fireflies",key:"fireflies"},{name:"X-Ray / ESP",key:"esp"},{name:"Ghost Cam",key:"ghost"},{name:"RGB / Strobe",key:"rgb"}
+];
+const TT_MOD_STATE={};
+TT_MODS.forEach(m=>TT_MOD_STATE[m.key]=false);
+let TT_MENU_PAGE=0,TT_MENU_OPEN=false,TT_MENU_MESH=null,TT_MENU_TEX=null,TT_MENU_CANVAS=null;
+const TT_MENU_RAY=new T.Raycaster();
+function ttDrawMenu(){
+  if(!TT_MENU_CANVAS)return;
+  const c=TT_MENU_CANVAS.getContext("2d");
+  c.clearRect(0,0,512,512);c.fillStyle="rgba(9,18,28,.96)";c.fillRect(0,0,512,512);
+  c.strokeStyle="#70e8a0";c.lineWidth=8;c.strokeRect(5,5,502,502);
+  c.fillStyle="#ffe27a";c.font="bold 34px sans-serif";c.textAlign="center";c.fillText("TREETOP MOD MENU",256,48);
+  c.fillStyle="#b9d7c5";c.font="20px sans-serif";c.fillText("PUBLIC MENU  •  PAGE "+(TT_MENU_PAGE+1)+"/6",256,82);
+  const start=TT_MENU_PAGE*4;
+  for(let i=0;i<4;i++){
+    const m=TT_MODS[start+i],y=112+i*82,on=!!TT_MOD_STATE[m.key];
+    c.fillStyle=on?"#176b42":"#26394a";c.fillRect(24,y,464,68);
+    c.strokeStyle=on?"#7dff9a":"#64798a";c.lineWidth=2;c.strokeRect(24,y,464,68);
+    c.textAlign="left";c.fillStyle="#fff";c.font="bold 23px sans-serif";c.fillText(m.name,42,y+29);
+    c.textAlign="right";c.fillStyle=on?"#9dffb7":"#ffd27a";c.font="bold 21px sans-serif";c.fillText(on?"ON":"OFF",468,y+42);
+  }
+  c.fillStyle="#315b78";c.fillRect(24,448,210,48);c.fillRect(278,448,210,48);
+  c.fillStyle="#fff";c.textAlign="center";c.font="bold 22px sans-serif";c.fillText("◀ PREV",129,480);c.fillText("NEXT ▶",383,480);
+  TT_MENU_TEX.needsUpdate=true;
+}
+function ttSetMod(key,on){
+  TT_MOD_STATE[key]=on;
+  // Wire the core movement effects into the game's existing physics.
+  if(key==="fly")FLY=on;
+  if(key==="moon"&&!TT_MOD_STATE.fly)GRAV=on?3.3:9.8;
+  if(key==="speed")SPEEDMUL=on?1.8:1;
+  if(key==="noclip")window.TT_NOCLIP=on;
+  if(key==="night"){ /* reserved for a future visual preset */ }
+  ttDrawMenu();
+  toast(TT_MODS.find(m=>m.key===key).name+": "+(on?"ON":"OFF"));
+}
+function ttMenuHit(){
+  if(!TT_MENU_MESH||!TT_MENU_OPEN||!hands[1])return;
+  const controller=hands[1].c;
+  const origin=new T.Vector3(),direction=new T.Vector3(0,0,-1);
+  controller.getWorldPosition(origin);direction.applyQuaternion(controller.getWorldQuaternion(new T.Quaternion()));
+  TT_MENU_RAY.set(origin,direction);
+  const hit=TT_MENU_RAY.intersectObject(TT_MENU_MESH,false)[0];
+  if(!hit||!hit.uv)return;
+  const x=hit.uv.x*512,y=(1-hit.uv.y)*512;
+  if(y>=448){
+    if(x<256)TT_MENU_PAGE=(TT_MENU_PAGE+5)%6;else TT_MENU_PAGE=(TT_MENU_PAGE+1)%6;
+  }else if(y>=112&&y<440){
+    const row=Math.floor((y-112)/82);
+    if(row>=0&&row<4){const m=TT_MODS[TT_MENU_PAGE*4+row];ttSetMod(m.key,!TT_MOD_STATE[m.key]);}
+  }
+  ttDrawMenu();
+}
+function ttInitMenu(){
+  const left=hands[0]&&hands[0].c;
+  if(!left)return;
+  TT_MENU_CANVAS=document.createElement("canvas");TT_MENU_CANVAS.width=512;TT_MENU_CANVAS.height=512;
+  TT_MENU_TEX=new T.CanvasTexture(TT_MENU_CANVAS);
+  const mat=new T.MeshBasicMaterial({map:TT_MENU_TEX,transparent:true,side:T.DoubleSide,depthTest:false});
+  TT_MENU_MESH=new T.Mesh(new T.PlaneGeometry(.30,.30),mat);
+  TT_MENU_MESH.position.set(0,-.015,-.24);TT_MENU_MESH.rotation.x=-.22;TT_MENU_MESH.renderOrder=990;
+  left.add(TT_MENU_MESH);TT_MENU_MESH.visible=false;ttDrawMenu();
+  left.addEventListener("squeezestart",()=>{TT_MENU_OPEN=!TT_MENU_OPEN;TT_MENU_MESH.visible=TT_MENU_OPEN;toast(TT_MENU_OPEN?"Mod menu opened":"Mod menu closed");});
+  left.addEventListener("selectstart",()=>{TT_MENU_OPEN=!TT_MENU_OPEN;TT_MENU_MESH.visible=TT_MENU_OPEN;});
+  if(hands[1])hands[1].c.addEventListener("selectstart",()=>{if(TT_MENU_OPEN)ttMenuHit();});
+}
+ttInitMenu();
 
 const clock=new T.Clock();
 renderer.setAnimationLoop(()=>{
