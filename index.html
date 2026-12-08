@@ -399,7 +399,7 @@ function readPad(dt){
     const rightSource=sources.find(src=>src.handedness==="right");
     const yDown=!!(leftSource&&leftSource.gamepad&&leftSource.gamepad.buttons[5]&&leftSource.gamepad.buttons[5].pressed);
     if(yDown&&!TT_Y_WAS_DOWN&&TT_MENU_MESH){
-      TT_MENU_OPEN=!TT_MENU_OPEN;TT_MENU_MESH.visible=TT_MENU_OPEN;if(TT_MENU_VISUAL)TT_MENU_VISUAL.visible=TT_MENU_OPEN;
+      TT_MENU_OPEN=!TT_MENU_OPEN;TT_MENU_MESH.visible=TT_MENU_OPEN;
       toast(TT_MENU_OPEN?"Mod menu opened":"Mod menu closed");
     }
     TT_Y_WAS_DOWN=yDown;
@@ -1700,44 +1700,29 @@ function ttMenuTouch(frame){
     }
   }
 }
-let TT_MENU_VISUAL=null;
-async function ttLoad3DMenu(left){
-  try{
-    // Model credit: "Mod_Menu_Free (Template)" by bluecupcake on Sketchfab, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Source: https://sketchfab.com/3d-models/mod-menu-free-template-36cb52b172964f8e9d00a557dc39e650
-    // The uploaded GLB is stored deflate-compressed in the repo to keep the asset small.
-    const response=await fetch("https://raw.githubusercontent.com/Ryker960/Test/main/assets/mod-menu.glb.deflate");
-    if(!response.ok)throw new Error("Menu model download failed: "+response.status);
-    const compressed=await response.arrayBuffer();
-    const buffer=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer();
-    new T.GLTFLoader().parse(buffer,"",gltf=>{
-      const visual=new T.Group(),root=gltf.scene;
-      root.rotation.y=-Math.PI/2;
-      visual.add(root);
-      const bounds=new T.Box3().setFromObject(root);
-      const center=bounds.getCenter(new T.Vector3());
-      const size=bounds.getSize(new T.Vector3());
-      root.position.sub(center);
-      visual.scale.setScalar(.29/Math.max(size.y,size.z));
-      visual.position.set(0,.005,-.055);
-      visual.visible=TT_MENU_OPEN;
-      left.add(visual);
-      TT_MENU_VISUAL=visual;
-    },undefined,error=>{console.error("3D mod menu parse error",error);toast("Mod menu model could not load");});
-  }catch(error){console.error("3D mod menu load error",error);toast("Mod menu model could not load");}
-}
 function ttInitMenu(){
-  // Invisible hit surface keeps the existing 24-mod paging and right-trigger selection.
-  // The visible menu itself is the user's uploaded 3D GLB attached to the left grip.
+  // Original flat mod-menu panel, attached to the left controller grip.
+  // The tracked index-finger tip physically touches this visible panel.
   const left=hands[0]&&hands[0].g;
   if(!left)return;
-  const hitMat=new T.MeshBasicMaterial({transparent:true,opacity:0,colorWrite:false,depthWrite:false,side:T.DoubleSide});
-  TT_MENU_MESH=new T.Mesh(new T.PlaneGeometry(.28,.29),hitMat);
+  TT_MENU_CANVAS=document.createElement("canvas");
+  TT_MENU_CANVAS.width=512;TT_MENU_CANVAS.height=512;
+  TT_MENU_TEX=new T.CanvasTexture(TT_MENU_CANVAS);
+  TT_MENU_TEX.colorSpace=T.SRGBColorSpace||"";
+  const panelMat=new T.MeshBasicMaterial({
+    map:TT_MENU_TEX,
+    side:T.DoubleSide,
+    depthTest:false,
+    depthWrite:false
+  });
+  TT_MENU_MESH=new T.Mesh(new T.PlaneGeometry(.28,.29),panelMat);
   TT_MENU_MESH.position.set(0,.005,-.055);
   TT_MENU_MESH.renderOrder=991;
   left.add(TT_MENU_MESH);
   TT_MENU_MESH.visible=false;
-  ttLoad3DMenu(left);
-  // Y on left opens/closes; tracked index-finger contact physically touches menu buttons.
+  ttDrawMenu();
+  // Y on the left controller opens/closes. Menu options activate only by
+  // physically touching the panel with a tracked index fingertip.
 }
 ttInitMenu();
 
