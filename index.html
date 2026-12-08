@@ -1682,6 +1682,7 @@ function ttMenuHit(){
 let TT_MENU_VISUAL=null;
 async function ttLoad3DMenu(left){
   try{
+    // Model credit: "Mod_Menu_Free (Template)" by bluecupcake on Sketchfab, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Source: https://sketchfab.com/3d-models/mod-menu-free-template-36cb52b172964f8e9d00a557dc39e650
     // The uploaded GLB is stored deflate-compressed in the repo to keep the asset small.
     const response=await fetch("https://raw.githubusercontent.com/Ryker960/Test/main/assets/mod-menu.glb.deflate");
     if(!response.ok)throw new Error("Menu model download failed: "+response.status);
