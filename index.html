@@ -13,7 +13,7 @@ canvas{display:block}
 #help{position:fixed;bottom:calc(env(safe-area-inset-bottom,0px) + 80px);left:50%;transform:translateX(-50%);background:rgba(0,0,0,.55);border-radius:10px;padding:8px 14px;font-size:13px;text-align:center;width:max-content;max-width:90vw}
 #toast{position:fixed;top:25%;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);color:#ffe27a;border-radius:12px;padding:12px 20px;font-size:20px;font-weight:700;opacity:0;transition:opacity .4s;pointer-events:none;text-align:center}
 </style></head><body>
-<div id="help">Desktop preview: drag to look, WASD move, Space jump.<br>In Quest VR: left grip opens the public mod menu; point with your right hand and pull the trigger to select.</div>
+<div id="help">Desktop preview: drag to look, WASD move, Space jump.<br>In Quest VR: Press Y on the left controller to open/close the public mod menu; point with your right hand and pull the trigger to select.</div>
 <div id="toast"></div>
 <button id="vr">Enter VR</button>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -378,8 +378,18 @@ function poseArm2(A,tp,aim,upc,cF,cT){
     ax.copy(AXZ).applyQuaternion(REST.iwq[bi]);qt.setFromAxisAngle(ax,-cT*TINC[j]);
     A.bones[bi].quaternion.copy(REST.lq[bi]).multiply(qt);});
 }
+let TT_Y_WAS_DOWN=false;
 function readPad(dt){
   const ss=renderer.xr.getSession&&renderer.xr.getSession();
+  if(ss){
+    const leftSource=Array.from(ss.inputSources).find(src=>src.handedness==="left");
+    const yDown=!!(leftSource&&leftSource.gamepad&&leftSource.gamepad.buttons[5]&&leftSource.gamepad.buttons[5].pressed);
+    if(yDown&&!TT_Y_WAS_DOWN&&TT_MENU_MESH){
+      TT_MENU_OPEN=!TT_MENU_OPEN;TT_MENU_MESH.visible=TT_MENU_OPEN;
+      toast(TT_MENU_OPEN?"Mod menu opened":"Mod menu closed");
+    }
+    TT_Y_WAS_DOWN=yDown;
+  }else TT_Y_WAS_DOWN=false;
   if(ss)for(const src of ss.inputSources){
     const gp=src.gamepad;if(!gp||!pad[src.handedness])continue;const b=gp.buttons;
     pad[src.handedness]={g:b[1]?b[1].value:0,t:b[0]?b[0].value:0,
@@ -1555,8 +1565,7 @@ function ttInitMenu(){
   TT_MENU_MESH=new T.Mesh(new T.PlaneGeometry(.30,.30),mat);
   TT_MENU_MESH.position.set(0,-.015,-.24);TT_MENU_MESH.rotation.x=-.22;TT_MENU_MESH.renderOrder=990;
   left.add(TT_MENU_MESH);TT_MENU_MESH.visible=false;ttDrawMenu();
-  left.addEventListener("squeezestart",()=>{TT_MENU_OPEN=!TT_MENU_OPEN;TT_MENU_MESH.visible=TT_MENU_OPEN;toast(TT_MENU_OPEN?"Mod menu opened":"Mod menu closed");});
-  left.addEventListener("selectstart",()=>{TT_MENU_OPEN=!TT_MENU_OPEN;TT_MENU_MESH.visible=TT_MENU_OPEN;});
+  // Y on the left Quest controller toggles the menu. Right trigger selects items.
   if(hands[1])hands[1].c.addEventListener("selectstart",()=>{if(TT_MENU_OPEN)ttMenuHit();});
 }
 ttInitMenu();
