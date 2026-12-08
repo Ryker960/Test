@@ -389,7 +389,7 @@ function poseArm2(A,tp,aim,upc,cF,cT){
     ax.copy(AXZ).applyQuaternion(REST.iwq[bi]);qt.setFromAxisAngle(ax,-cT*TINC[j]);
     A.bones[bi].quaternion.copy(REST.lq[bi]).multiply(qt);});
 }
-let TT_Y_WAS_DOWN=false,TT_RIGHT_TRIGGER_WAS_DOWN=false;
+let TT_Y_WAS_DOWN=false,TT_RIGHT_TRIGGER_WAS_DOWN=false,TT_LEFT_TRIGGER_WAS_DOWN=false;
 function readPad(dt){
   const ss=renderer.xr.getSession&&renderer.xr.getSession();
   if(ss){
@@ -402,13 +402,17 @@ function readPad(dt){
       toast(TT_MENU_OPEN?"Mod menu opened":"Mod menu closed");
     }
     TT_Y_WAS_DOWN=yDown;
+    const lb=leftSource&&leftSource.gamepad&&leftSource.gamepad.buttons;
+    const leftTriggerDown=!!(lb&&lb[0]&&(lb[0].pressed||lb[0].value>.65));
+    if(leftTriggerDown&&!TT_LEFT_TRIGGER_WAS_DOWN&&!TT_MENU_OPEN&&TT_MOD_STATE.potions)ttUsePotion("big");
+    TT_LEFT_TRIGGER_WAS_DOWN=leftTriggerDown;
     // Poll the right trigger directly; this is more dependable than relying
     // on a controller event being delivered to the Three.js target-ray object.
     const rb=rightSource&&rightSource.gamepad&&rightSource.gamepad.buttons;
     const triggerDown=!!(rb&&rb[0]&&(rb[0].pressed||rb[0].value>.65));
     if(triggerDown&&!TT_RIGHT_TRIGGER_WAS_DOWN){if(TT_MENU_OPEN)ttMenuHit();else ttActionMod();}
     TT_RIGHT_TRIGGER_WAS_DOWN=triggerDown;
-  }else{TT_Y_WAS_DOWN=false;TT_RIGHT_TRIGGER_WAS_DOWN=false;}
+  }else{TT_Y_WAS_DOWN=false;TT_RIGHT_TRIGGER_WAS_DOWN=false;TT_LEFT_TRIGGER_WAS_DOWN=false;}
   if(ss)for(const src of ss.inputSources){
     const gp=src.gamepad;if(!gp||!pad[src.handedness])continue;const b=gp.buttons;
     pad[src.handedness]={g:b[1]?b[1].value:0,t:b[0]?b[0].value:0,
@@ -1571,6 +1575,26 @@ const TT_BUBBLE=ttMakeEffect(new T.SphereGeometry(.8,20,16),new T.MeshBasicMater
 const TT_AURA=ttMakeEffect(new T.SphereGeometry(1.15,16,12),new T.MeshBasicMaterial({color:0x9bdbff,wireframe:true,transparent:true,opacity:.28}));TT_AURA.visible=false;
 const TT_BEAM=ttMakeEffect(new T.CylinderGeometry(.12,.32,1,12),new T.MeshBasicMaterial({color:0x55eaff,transparent:true,opacity:.8}));TT_BEAM.visible=false;
 const TT_GLOVE=[0,1].map(()=>{const m=new T.Mesh(new T.SphereGeometry(.17,12,10),new T.MeshBasicMaterial({color:0xb52cff}));scene.add(m);m.visible=false;return m;});
+// Two physical potion bottles: blue on the left hand grows the player; red on the right shrinks them.
+function ttMakePotionBottle(color,scale){
+  const g=new T.Group();
+  const glass=new T.MeshStandardMaterial({color,metalness:.12,roughness:.22,transparent:true,opacity:.9,emissive:color,emissiveIntensity:.12});
+  const capMat=new T.MeshStandardMaterial({color:0xd8d8d8,metalness:.65,roughness:.25});
+  const body=new T.Mesh(new T.CylinderGeometry(.052,.065,.16,16),glass);body.position.y=.02;g.add(body);
+  const shoulder=new T.Mesh(new T.SphereGeometry(.055,16,10),glass);shoulder.scale.set(1,.48,1);shoulder.position.y=.105;g.add(shoulder);
+  const neck=new T.Mesh(new T.CylinderGeometry(.026,.032,.055,12),glass);neck.position.y=.14;g.add(neck);
+  const cap=new T.Mesh(new T.CylinderGeometry(.03,.03,.035,12),capMat);cap.position.y=.185;g.add(cap);
+  const band=new T.Mesh(new T.TorusGeometry(.052,.006,6,16),new T.MeshBasicMaterial({color:0xffffff}));band.rotation.x=Math.PI/2;band.position.y=.025;g.add(band);
+  g.scale.setScalar(scale);return g;
+}
+const TT_POTION_BOTTLES={big:ttMakePotionBottle(0x167dff,1.2),small:ttMakePotionBottle(0xff2638,.82)};
+[{key:"big",hand:0},{key:"small",hand:1}].forEach(v=>{const grip=hands[v.hand]&&hands[v.hand].g;if(grip){const b=TT_POTION_BOTTLES[v.key];b.position.set(0,-.015,-.085);b.rotation.set(.35,0,0);b.visible=false;grip.add(b);}});
+function ttUsePotion(kind){
+  const size=kind==="big"?1.65:.55;
+  if(avatar)avatar.scale.setScalar(size);
+  TT_HELPERS.playerSize=size;
+  toast(kind==="big"?"Big blue potion — you're HUGE!":"Small red potion — you're tiny!");
+}
 const TT_PORTAL_MATS=[0x32ddff,0xff55bb].map(color=>new T.MeshBasicMaterial({color,transparent:true,opacity:.7,side:T.DoubleSide}));
 const TT_PORTALS=[0,1].map(i=>{const m=new T.Mesh(new T.TorusGeometry(.9,.09,10,32),TT_PORTAL_MATS[i]);scene.add(m);m.visible=false;return m;});
 const TT_FIREFLIES=Array.from({length:18},(_,i)=>{const m=new T.Mesh(new T.SphereGeometry(.045,6,6),new T.MeshBasicMaterial({color:0xcaff66}));scene.add(m);m.userData.phase=i*2.399;m.visible=false;return m;});
@@ -1583,7 +1607,7 @@ function ttActionMod(){
  if(TT_MOD_STATE.ender){rig.position.addScaledVector(dir,7);vel.set(0,0,0);toast("Pearl thrown — teleported");return;}
  if(TT_MOD_STATE.portals){TT_PORTALS[0].position.copy(start).addScaledVector(dir,3);TT_PORTALS[0].quaternion.setFromUnitVectors(new T.Vector3(0,0,1),dir.clone().negate());TT_PORTALS[0].visible=true;TT_PORTALS[1].position.copy(rig.position).add(new T.Vector3(0,1.2,0));TT_PORTALS[1].quaternion.copy(TT_PORTALS[0].quaternion);TT_PORTALS[1].visible=true;toast("Portal pair placed");return;}
  if(TT_MOD_STATE.zipline||TT_MOD_STATE.grapple){const target=start.clone().addScaledVector(dir,TT_MOD_STATE.zipline?9:6);if(TT_MOD_STATE.grapple){vel.addScaledVector(target.sub(rig.position).normalize(),13);toast("Grapple pull!");}else{TT_HELPERS.zipStart=start;TT_HELPERS.zipEnd=target;toast("Zipline anchor fired");}return;}
- if(TT_MOD_STATE.potions){SPEEDMUL=2.2;GRAV=5;TT_HELPERS.potionTime=5;toast("Speed potion!");return;}
+ if(TT_MOD_STATE.potions){ttUsePotion("small");return;}
  if(TT_MOD_STATE.kamehameha){TT_HELPERS.beamTime=1.1;TT_HELPERS.beamStart=start;TT_HELPERS.beamDir=dir;toast("Kamehameha!");return;}
  if(TT_MOD_STATE.telekinesis){vel.addScaledVector(dir,5);toast("Telekinesis push");return;}
  if(TT_MOD_STATE.boxing){vel.addScaledVector(dir,2);toast("Punch!");return;}
@@ -1617,6 +1641,7 @@ function ttSetMod(key,on){
   if(key==="platforms")TT_PLATFORMS_ON=on;
   if(key==="checkpoint"&&on)TT_CHECKPOINT=rig.position.clone();
   if(key==="frozone"&&!on)TT_HAND_PLATFORMS.forEach(p=>{p.mesh.visible=false;const i=cols.indexOf(p.col);if(i>=0)cols.splice(i,1);});
+  if(key==="potions"){Object.values(TT_POTION_BOTTLES).forEach(b=>b.visible=on);if(!on&&avatar){avatar.scale.setScalar(1);TT_HELPERS.playerSize=1;}}
   if(key==="bubble")TT_BUBBLE.visible=on;
   if(key==="fireflies")TT_FIREFLIES.forEach(m=>m.visible=on);
   if(key==="boxing")TT_GLOVE.forEach(m=>m.visible=on&&xrOn);
