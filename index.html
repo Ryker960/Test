@@ -224,7 +224,15 @@ function stepVR(dt){
     vel.set(0,0,0);hist.forEach(x=>vel.add(x));vel.multiplyScalar(1/hist.length);
   }else{
     if(hist.length){vel.multiplyScalar(1.3);hist.length=0;if(vel.length()>20*SPEEDMUL)vel.setLength(20*SPEEDMUL);}
-    vel.y-=GRAV*dt;if(FLY)vel.multiplyScalar(Math.exp(-1.2*dt));
+    if(FLY){
+      vel.y=0;
+      const trigger=pad.right.t>.65;
+      if(trigger){
+        const dir=new T.Vector3(0,0,-1).applyQuaternion(hands[1].c.quaternion).normalize();
+        rig.position.addScaledVector(dir,8*dt);
+      }
+      vel.multiplyScalar(Math.exp(-1.2*dt));
+    }else vel.y-=GRAV*dt;
     rig.position.addScaledVector(vel,dt);
   }
   // head/body collisions
@@ -1517,6 +1525,21 @@ const TT_MOD_STATE={};
 TT_MODS.forEach(m=>TT_MOD_STATE[m.key]=false);
 let TT_MENU_PAGE=0,TT_MENU_OPEN=false,TT_MENU_MESH=null,TT_MENU_TEX=null,TT_MENU_CANVAS=null;
 const TT_MENU_RAY=new T.Raycaster();
+let TT_PLATFORMS_ON=false;
+const TT_HAND_PLATFORMS=[0,1].map(()=>{const mesh=new T.Mesh(new T.BoxGeometry(.42,.08,.42),new T.MeshBasicMaterial({color:0x55ddff,transparent:true,opacity:.72}));mesh.visible=false;scene.add(mesh);return{mesh,col:{t:"b",x:0,y:0,z:0,hx:.21,hy:.04,hz:.21,r:0}};});
+function ttUpdatePlatforms(){
+  TT_HAND_PLATFORMS.forEach((p,i)=>{
+    const active=TT_PLATFORMS_ON&&xrOn&&hands[i]&&hands[i].c.position.lengthSq()>1e-6&&pad[i===0?"left":"right"].g>.55;
+    p.mesh.visible=!!active;
+    const ci=cols.indexOf(p.col);
+    if(active){
+      const q=hands[i].c.getWorldPosition(new T.Vector3());
+      p.mesh.position.set(q.x+rig.position.x,q.y+rig.position.y-.19,q.z+rig.position.z);
+      p.col.x=p.mesh.position.x;p.col.y=p.mesh.position.y;p.col.z=p.mesh.position.z;
+      if(ci<0)cols.push(p.col);
+    }else if(ci>=0)cols.splice(ci,1);
+  });
+}
 function ttDrawMenu(){
   if(!TT_MENU_CANVAS)return;
   const c=TT_MENU_CANVAS.getContext("2d");
@@ -1537,13 +1560,17 @@ function ttDrawMenu(){
   TT_MENU_TEX.needsUpdate=true;
 }
 function ttSetMod(key,on){
+  const supported=["fly","moon","speed","noclip","platforms"];
+  if(!supported.includes(key)){
+    toast(TT_MODS.find(m=>m.key===key).name+" is not implemented yet");
+    return;
+  }
   TT_MOD_STATE[key]=on;
-  // Wire the core movement effects into the game's existing physics.
-  if(key==="fly")FLY=on;
-  if(key==="moon"&&!TT_MOD_STATE.fly)GRAV=on?3.3:9.8;
+  if(key==="fly"){FLY=on;if(!on)vel.y=0;}
+  if(key==="moon")GRAV=on?3.3:9.8;
   if(key==="speed")SPEEDMUL=on?1.8:1;
   if(key==="noclip")window.TT_NOCLIP=on;
-  if(key==="night"){ /* reserved for a future visual preset */ }
+  if(key==="platforms")TT_PLATFORMS_ON=on;
   ttDrawMenu();
   toast(TT_MODS.find(m=>m.key===key).name+": "+(on?"ON":"OFF"));
 }
@@ -1591,6 +1618,7 @@ ttInitMenu();
 const clock=new T.Clock();
 renderer.setAnimationLoop(()=>{
   const dt=Math.min(clock.getDelta(),.05);
+  ttUpdatePlatforms();
   if(NET.dead){vel.set(0,0,0);}else if(xrOn)stepVR(dt);else stepDesktop(dt);
   // arena bounds
   const r=Math.hypot(rig.position.x,rig.position.z);
