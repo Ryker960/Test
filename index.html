@@ -162,9 +162,12 @@ function resolve(p,r){
 // ---------- Hands ----------
 const handMat=new T.MeshLambertMaterial({color:0x444444});
 const hands=[0,1].map(i=>{
+  // Keep the target-ray controller for pointing, but use the grip-space
+  // controller for objects mounted physically to the player's hand.
   const c=renderer.xr.getController(i);rig.add(c);
+  const g=renderer.xr.getControllerGrip(i);rig.add(g);
   c.add(new T.Mesh(new T.SphereGeometry(.09,16,12),handMat));
-  return{c,prev:new T.Vector3(),had:false,touch:false,seen:false};
+  return{c,g,prev:new T.Vector3(),had:false,touch:false,seen:false};
 });
 // ---------- State ----------
 const vel=new T.Vector3();
@@ -1651,15 +1654,18 @@ function ttMenuHit(){
   toast("Point at one of the menu buttons");
 }
 function ttInitMenu(){
-  const left=hands[0]&&hands[0].c;
+  // Mount the menu to the left controller's grip/palm pose, not its
+  // target-ray pose (which points out into the scene and caused the floating panel).
+  const left=hands[0]&&hands[0].g;
   if(!left)return;
   TT_MENU_CANVAS=document.createElement("canvas");TT_MENU_CANVAS.width=512;TT_MENU_CANVAS.height=512;
   TT_MENU_TEX=new T.CanvasTexture(TT_MENU_CANVAS);
   const mat=new T.MeshBasicMaterial({map:TT_MENU_TEX,transparent:true,side:T.DoubleSide,depthTest:false});
   TT_MENU_MESH=new T.Mesh(new T.PlaneGeometry(.30,.30),mat);
-  TT_MENU_MESH.position.set(0,-.015,-.24);TT_MENU_MESH.rotation.x=-.22;TT_MENU_MESH.renderOrder=990;
+  // Close to the grip surface so it sits on the hand rather than out in front.
+  TT_MENU_MESH.position.set(0,.012,-.045);TT_MENU_MESH.rotation.set(-.22,0,0);TT_MENU_MESH.renderOrder=990;
   left.add(TT_MENU_MESH);TT_MENU_MESH.visible=false;ttDrawMenu();
-  // Y on left opens/closes; right trigger is polled in readPad for reliable selection.
+  // Y on left opens/closes; right target-ray trigger selects menu buttons.
 }
 ttInitMenu();
 
