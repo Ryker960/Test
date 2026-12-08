@@ -403,7 +403,7 @@ function readPad(dt){
     // on a controller event being delivered to the Three.js target-ray object.
     const rb=rightSource&&rightSource.gamepad&&rightSource.gamepad.buttons;
     const triggerDown=!!(rb&&rb[0]&&(rb[0].pressed||rb[0].value>.65));
-    if(triggerDown&&!TT_RIGHT_TRIGGER_WAS_DOWN&&TT_MENU_OPEN)ttMenuHit();
+    if(triggerDown&&!TT_RIGHT_TRIGGER_WAS_DOWN){if(TT_MENU_OPEN)ttMenuHit();else ttActionMod();}
     TT_RIGHT_TRIGGER_WAS_DOWN=triggerDown;
   }else{TT_Y_WAS_DOWN=false;TT_RIGHT_TRIGGER_WAS_DOWN=false;}
   if(ss)for(const src of ss.inputSources){
@@ -1559,18 +1559,66 @@ function ttDrawMenu(){
   c.fillStyle="#fff";c.textAlign="center";c.font="bold 22px sans-serif";c.fillText("◀ PREV",129,480);c.fillText("NEXT ▶",383,480);
   TT_MENU_TEX.needsUpdate=true;
 }
+
+// Extra mod systems. Toggle mods in the menu; action mods use the right trigger.
+let TT_CHECKPOINT=null,TT_LAST_ACTION=0,TT_EFFECTS=[],TT_GHOST=false;
+const TT_HELPERS={};
+function ttMakeEffect(geo,mat){const m=new T.Mesh(geo,mat);scene.add(m);TT_EFFECTS.push(m);return m;}
+const TT_BUBBLE=ttMakeEffect(new T.SphereGeometry(.8,20,16),new T.MeshBasicMaterial({color:0x55ccff,wireframe:true,transparent:true,opacity:.32}));TT_BUBBLE.visible=false;
+const TT_AURA=ttMakeEffect(new T.SphereGeometry(1.15,16,12),new T.MeshBasicMaterial({color:0x9bdbff,wireframe:true,transparent:true,opacity:.28}));TT_AURA.visible=false;
+const TT_BEAM=ttMakeEffect(new T.CylinderGeometry(.12,.32,1,12),new T.MeshBasicMaterial({color:0x55eaff,transparent:true,opacity:.8}));TT_BEAM.visible=false;
+const TT_GLOVE=[0,1].map(()=>{const m=new T.Mesh(new T.SphereGeometry(.17,12,10),new T.MeshBasicMaterial({color:0xb52cff}));scene.add(m);m.visible=false;return m;});
+const TT_PORTAL_MATS=[0x32ddff,0xff55bb].map(color=>new T.MeshBasicMaterial({color,transparent:true,opacity:.7,side:T.DoubleSide}));
+const TT_PORTALS=[0,1].map(i=>{const m=new T.Mesh(new T.TorusGeometry(.9,.09,10,32),TT_PORTAL_MATS[i]);scene.add(m);m.visible=false;return m;});
+const TT_FIREFLIES=Array.from({length:18},(_,i)=>{const m=new T.Mesh(new T.SphereGeometry(.045,6,6),new T.MeshBasicMaterial({color:0xcaff66}));scene.add(m);m.userData.phase=i*2.399;m.visible=false;return m;});
+const TT_ESP_MATS=[];
+function ttAim(){const h=hands[1];if(!h)return{origin:camera.getWorldPosition(new T.Vector3()),dir:new T.Vector3(0,0,-1).applyQuaternion(camera.getWorldQuaternion(new T.Quaternion()))};h.c.updateMatrixWorld(true);return{origin:h.c.getWorldPosition(new T.Vector3()),dir:new T.Vector3(0,0,-1).applyQuaternion(h.c.getWorldQuaternion(new T.Quaternion())).normalize()};}
+function ttActionMod(){
+ const now=performance.now();if(now-TT_LAST_ACTION<450)return;TT_LAST_ACTION=now;
+ const a=ttAim(),dir=a.dir.clone(),start=a.origin.clone();
+ if(TT_MOD_STATE.checkpoint){TT_CHECKPOINT=rig.position.clone();toast("Checkpoint saved");return;}
+ if(TT_MOD_STATE.ender){rig.position.addScaledVector(dir,7);vel.set(0,0,0);toast("Pearl thrown — teleported");return;}
+ if(TT_MOD_STATE.portals){TT_PORTALS[0].position.copy(start).addScaledVector(dir,3);TT_PORTALS[0].quaternion.setFromUnitVectors(new T.Vector3(0,0,1),dir.clone().negate());TT_PORTALS[0].visible=true;TT_PORTALS[1].position.copy(rig.position).add(new T.Vector3(0,1.2,0));TT_PORTALS[1].quaternion.copy(TT_PORTALS[0].quaternion);TT_PORTALS[1].visible=true;toast("Portal pair placed");return;}
+ if(TT_MOD_STATE.zipline||TT_MOD_STATE.grapple){const target=start.clone().addScaledVector(dir,TT_MOD_STATE.zipline?9:6);if(TT_MOD_STATE.grapple){vel.addScaledVector(target.sub(rig.position).normalize(),13);toast("Grapple pull!");}else{TT_HELPERS.zipStart=start;TT_HELPERS.zipEnd=target;toast("Zipline anchor fired");}return;}
+ if(TT_MOD_STATE.potions){SPEEDMUL=2.2;GRAV=5;TT_HELPERS.potionTime=5;toast("Speed potion!");return;}
+ if(TT_MOD_STATE.kamehameha){TT_HELPERS.beamTime=1.1;TT_HELPERS.beamStart=start;TT_HELPERS.beamDir=dir;toast("Kamehameha!");return;}
+ if(TT_MOD_STATE.telekinesis){vel.addScaledVector(dir,5);toast("Telekinesis push");return;}
+ if(TT_MOD_STATE.boxing){vel.addScaledVector(dir,2);toast("Punch!");return;}
+ if(TT_MOD_STATE.piggyback){rig.position.add(new T.Vector3(0,0,-1.5).applyQuaternion(camera.quaternion));toast("Piggyback hop");return;}
+}
+function ttUpdateMods(dt){
+ const active=(k)=>!!TT_MOD_STATE[k];
+ if(active("bubble")){TT_BUBBLE.visible=true;camera.getWorldPosition(TT_BUBBLE.position);TT_BUBBLE.position.y-=.1;TT_BUBBLE.scale.setScalar(1.15);}else TT_BUBBLE.visible=false;
+ TT_AURA.visible=active("frozone");if(TT_AURA.visible){camera.getWorldPosition(TT_AURA.position);TT_AURA.position.y-=.7;}
+ TT_GLOVE.forEach((m,i)=>{const h=hands[i];m.visible=active("boxing")&&xrOn;if(m.visible)m.position.copy(h.c.getWorldPosition(new T.Vector3()));});
+ TT_FIREFLIES.forEach((m,i)=>{m.visible=active("fireflies");if(m.visible){const t=performance.now()*.001+m.userData.phase;m.position.set(rig.position.x+Math.sin(t)*2,rig.position.y+1.2+Math.sin(t*1.7)*.7,rig.position.z+Math.cos(t)*2);}});
+ if(active("wallrun")&&xrOn){const touching=hands.some(h=>h.touch);if(touching)vel.y=Math.max(vel.y,-1.2);}
+ if(active("noslip")){vel.multiplyScalar(Math.exp(-2.5*dt));}
+ if(active("slippery")){if(vel.length()>0)vel.multiplyScalar(Math.exp(-.08*dt));}
+ if(active("frozone")&&xrOn){hands.forEach((h,i)=>{if(h.c.position.lengthSq()>1e-6&&pad[i===0?"left":"right"].g>.6){const p=h.c.getWorldPosition(new T.Vector3()).add(rig.position);const plate=TT_HAND_PLATFORMS[i];plate.mesh.visible=true;plate.mesh.position.set(p.x,p.y-.13,p.z);plate.col.x=p.x;plate.col.y=p.y-.13;plate.col.z=p.z;if(!cols.includes(plate.col))cols.push(plate.col);}});}
+ if(!active("frozone")&&!active("platforms"))TT_HAND_PLATFORMS.forEach(p=>{p.mesh.visible=false;const i=cols.indexOf(p.col);if(i>=0)cols.splice(i,1);});
+ if(active("esp")){scene.traverse(o=>{if(o.isMesh&&!o.userData.ttEsp){o.userData.ttEsp=o.material;o.material=o.material.clone();o.material.wireframe=true;o.material.transparent=true;o.material.opacity=.45;}});}else{scene.traverse(o=>{if(o.isMesh&&o.userData.ttEsp){o.material.dispose();o.material=o.userData.ttEsp;delete o.userData.ttEsp;}});}
+ if(active("ghost")){if(avatar)avatar.visible=false;TT_GHOST=true;}else if(TT_GHOST){if(avatar)avatar.visible=true;TT_GHOST=false;}
+ if(active("rgb")){const c=Math.floor(performance.now()/160)%3;hemi.color.setHex([0xff3355,0x44ff88,0x4488ff][c]);}else hemi.color.setHex(0xffffff);
+ if(TT_HELPERS.beamTime>0){TT_HELPERS.beamTime-=dt;TT_BEAM.visible=true;const st=TT_HELPERS.beamStart,di=TT_HELPERS.beamDir;TT_BEAM.position.copy(st).addScaledVector(di,2.5);TT_BEAM.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),di);TT_BEAM.scale.set(1,5,1);}else TT_BEAM.visible=false;
+ if(TT_HELPERS.potionTime>0){TT_HELPERS.potionTime-=dt;if(TT_HELPERS.potionTime<=0){SPEEDMUL=active("speed")?1.8:1;GRAV=active("moon")?3.3:9.8;}}
+ if(TT_HELPERS.zipStart&&TT_HELPERS.zipEnd){const mid=TT_HELPERS.zipStart.clone().add(TT_HELPERS.zipEnd).multiplyScalar(.5);TT_BEAM.position.copy(mid);TT_BEAM.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),TT_HELPERS.zipEnd.clone().sub(TT_HELPERS.zipStart).normalize());TT_BEAM.scale.set(.08,TT_HELPERS.zipStart.distanceTo(TT_HELPERS.zipEnd),.08);TT_BEAM.visible=true;}
+ if(active("portals")&&TT_PORTALS[0].visible&&TT_PORTALS[1].visible&&rig.position.distanceTo(TT_PORTALS[0].position)<1){rig.position.copy(TT_PORTALS[1].position).add(new T.Vector3(0,0,1));vel.set(0,0,0);}
+}
 function ttSetMod(key,on){
-  const supported=["fly","moon","speed","noclip","platforms"];
-  if(!supported.includes(key)){
-    toast(TT_MODS.find(m=>m.key===key).name+" is not implemented yet");
-    return;
-  }
   TT_MOD_STATE[key]=on;
   if(key==="fly"){FLY=on;if(!on)vel.y=0;}
   if(key==="moon")GRAV=on?3.3:9.8;
   if(key==="speed")SPEEDMUL=on?1.8:1;
   if(key==="noclip")window.TT_NOCLIP=on;
   if(key==="platforms")TT_PLATFORMS_ON=on;
+  if(key==="checkpoint"&&on)TT_CHECKPOINT=rig.position.clone();
+  if(key==="frozone"&&!on)TT_HAND_PLATFORMS.forEach(p=>{p.mesh.visible=false;const i=cols.indexOf(p.col);if(i>=0)cols.splice(i,1);});
+  if(key==="bubble")TT_BUBBLE.visible=on;
+  if(key==="fireflies")TT_FIREFLIES.forEach(m=>m.visible=on);
+  if(key==="boxing")TT_GLOVE.forEach(m=>m.visible=on&&xrOn);
+  if(key==="portals"&&!on)TT_PORTALS.forEach(m=>m.visible=false);
+  if(key==="ghost"&&avatar)avatar.visible=!on;
   ttDrawMenu();
   toast(TT_MODS.find(m=>m.key===key).name+": "+(on?"ON":"OFF"));
 }
@@ -1619,6 +1667,7 @@ const clock=new T.Clock();
 renderer.setAnimationLoop(()=>{
   const dt=Math.min(clock.getDelta(),.05);
   ttUpdatePlatforms();
+  ttUpdateMods(dt);
   if(NET.dead){vel.set(0,0,0);}else if(xrOn)stepVR(dt);else stepDesktop(dt);
   // arena bounds
   const r=Math.hypot(rig.position.x,rig.position.z);
