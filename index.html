@@ -378,18 +378,26 @@ function poseArm2(A,tp,aim,upc,cF,cT){
     ax.copy(AXZ).applyQuaternion(REST.iwq[bi]);qt.setFromAxisAngle(ax,-cT*TINC[j]);
     A.bones[bi].quaternion.copy(REST.lq[bi]).multiply(qt);});
 }
-let TT_Y_WAS_DOWN=false;
+let TT_Y_WAS_DOWN=false,TT_RIGHT_TRIGGER_WAS_DOWN=false;
 function readPad(dt){
   const ss=renderer.xr.getSession&&renderer.xr.getSession();
   if(ss){
-    const leftSource=Array.from(ss.inputSources).find(src=>src.handedness==="left");
+    const sources=Array.from(ss.inputSources);
+    const leftSource=sources.find(src=>src.handedness==="left");
+    const rightSource=sources.find(src=>src.handedness==="right");
     const yDown=!!(leftSource&&leftSource.gamepad&&leftSource.gamepad.buttons[5]&&leftSource.gamepad.buttons[5].pressed);
     if(yDown&&!TT_Y_WAS_DOWN&&TT_MENU_MESH){
       TT_MENU_OPEN=!TT_MENU_OPEN;TT_MENU_MESH.visible=TT_MENU_OPEN;
       toast(TT_MENU_OPEN?"Mod menu opened":"Mod menu closed");
     }
     TT_Y_WAS_DOWN=yDown;
-  }else TT_Y_WAS_DOWN=false;
+    // Poll the right trigger directly; this is more dependable than relying
+    // on a controller event being delivered to the Three.js target-ray object.
+    const rb=rightSource&&rightSource.gamepad&&rightSource.gamepad.buttons;
+    const triggerDown=!!(rb&&rb[0]&&(rb[0].pressed||rb[0].value>.65));
+    if(triggerDown&&!TT_RIGHT_TRIGGER_WAS_DOWN&&TT_MENU_OPEN)ttMenuHit();
+    TT_RIGHT_TRIGGER_WAS_DOWN=triggerDown;
+  }else{TT_Y_WAS_DOWN=false;TT_RIGHT_TRIGGER_WAS_DOWN=false;}
   if(ss)for(const src of ss.inputSources){
     const gp=src.gamepad;if(!gp||!pad[src.handedness])continue;const b=gp.buttons;
     pad[src.handedness]={g:b[1]?b[1].value:0,t:b[0]?b[0].value:0,
@@ -1576,8 +1584,7 @@ function ttInitMenu(){
   TT_MENU_MESH=new T.Mesh(new T.PlaneGeometry(.30,.30),mat);
   TT_MENU_MESH.position.set(0,-.015,-.24);TT_MENU_MESH.rotation.x=-.22;TT_MENU_MESH.renderOrder=990;
   left.add(TT_MENU_MESH);TT_MENU_MESH.visible=false;ttDrawMenu();
-  // Y on the left Quest controller toggles the menu. Right trigger selects items.
-  if(hands[1])hands[1].c.addEventListener("selectstart",()=>{if(TT_MENU_OPEN)ttMenuHit();});
+  // Y on left opens/closes; right trigger is polled in readPad for reliable selection.
 }
 ttInitMenu();
 
