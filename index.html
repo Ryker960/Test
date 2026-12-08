@@ -1534,7 +1534,7 @@ function ttUpdatePlatforms(){
     const ci=cols.indexOf(p.col);
     if(active){
       const q=hands[i].c.getWorldPosition(new T.Vector3());
-      p.mesh.position.set(q.x+rig.position.x,q.y+rig.position.y-.19,q.z+rig.position.z);
+      p.mesh.position.set(q.x+rig.position.x,q.y+rig.position.y-.13,q.z+rig.position.z);
       p.col.x=p.mesh.position.x;p.col.y=p.mesh.position.y;p.col.z=p.mesh.position.z;
       if(ci<0)cols.push(p.col);
     }else if(ci>=0)cols.splice(ci,1);
